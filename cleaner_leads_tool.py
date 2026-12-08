@@ -28,6 +28,46 @@ def check_availability(service, neighborhood, date, earliest_time = None, *, no_
 
 
 def reply(client, conversation_id, message, no_slots):
+    response = client.responses.create(
+        input=message,
+        conversation=conversation_id,
+    )
+
+    for tool_round in range(5):
+        if response.status != "completed":
+            raise RuntimeError(f"Foundry response status: {response.status}")
+
+        calls = [item for item in response.output if item.type == "function_call"]
+        if not calls:
+            return response.output_text
+
+        if tool_round == 4:
+            break
+
+        outputs = []
+        for call in calls:
+            if call.name != "check_availability":
+                raise RuntimeError(f"Unexpected tool: {call.name}")
+
+            arguments = json.loads(call.arguments)
+            print(f"Tool requested: {call.name} {arguments}")
+
+            result = check_availability(**arguments, no_slots=no_slots)
+            print(f"Tool result: {result}")
+            outputs.append({
+                "type": "function_call_output",
+                "call_id": call.call_id,
+                "output": json.dumps(result),
+            })
+
+        # Send the collected results, then inspect Foundry's next reply.
+        response = client.responses.create(
+            input=outputs,
+            conversation=conversation_id,
+        )
+
+    # This runs only if the outer loop exits without a final text reply.
+    raise RuntimeError("The agent exceeded the lab's tool-call limit.")
     #Send simulated sms to Foundry
     response = client.responses.create(input=message, conversation=conversation_id)
 
@@ -66,7 +106,7 @@ def reply(client, conversation_id, message, no_slots):
 
             #The call ID pairs each tool result with the agent's original request
             response = client.responses.create(input=outputs, conversation =conversation_id)
-        raise RuntimeError("The agent exceeded the lab's tool-call limit.")
+            raise RuntimeError("The agent exceeded the lab's tool-call limit.")
 
 def main():
     from azure.ai.projects import AIProjectClient
