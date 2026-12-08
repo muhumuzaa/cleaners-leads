@@ -103,7 +103,7 @@ def main():
     with AIProjectClient(endpoint=endpoint, credential = AzureCliCredential()) as project:
         #Register a temporary version of the names agent for this lab run
         agent = project.agents.create_version(
-            agent_name = "leckart-lead-qualifier-tool-lab",
+            agent_name = "cleaners-leads-agent",
             definition =PromptAgentDefinition(model=model, instructions=instructions, tools=[tool]),
         )
         try:
