@@ -32,17 +32,27 @@ def reply(client, conversation_id, message, no_slots):
     response = client.responses.create(input=message, conversation=conversation_id)
 
     #give agent limited time to request the tool
-    for _ in range(4):
-        if response != "completed":
+    for tool_round in range(5):
+        if response.status != "completed":
             raise RuntimeError(f"Foundry response status: {response.status}")
         calls = [item for item in response.output if item.type == "function_call"]
         if not calls:
             #normal text reply might ask for missing details or offer time
             return response.output_text
 
+        if tool_round == 4:
+            break
+
         outputs = []
         for call in calls:
+            if call.name != "check_availability":
+                raise RuntimeError(f"Unexpected tool: {call.name}")
             arguments = json.loads(call.arguments)
+
+            #Foundry supplies the arguments. Python checks the mock calendar
+            arguments = json.loads(call.arguments)
+            
+
             print(f"Tool requested: {call.name} {arguments}")
 
             #Foundry chooses the tool and its arguments. Python runs it locally
@@ -108,7 +118,7 @@ def main():
         )
         try:
             with project.get_openai_client(agent_name = agent.name) as client:
-                conversation = client.converations.create()
+                conversation = client.conversations.create()
                 try:
                     #Both runs share one conversation ID so the second can refer to the first
                     messages = [
@@ -124,5 +134,5 @@ def main():
             #Clean up agent version created by this run, even if step fails
             project.agents.delete_version(agent_name=agent.name, agent_version=agent.version)
 
-    if __name__=="__main__":
-        main()
+if __name__=="__main__":
+    main()
