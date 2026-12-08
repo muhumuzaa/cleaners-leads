@@ -100,4 +100,29 @@ def main():
 
 
     #Reuse the Azure account you signed into with 'az login'
-    
+    with AIProjectClient(endpoint=endpoint, credential = AzureCliCredential()) as project:
+        #Register a temporary version of the names agent for this lab run
+        agent = project.agents.create_version(
+            agent_name = "leckart-lead-qualifier-tool-lab",
+            definition =PromptAgentDefinition(model=model, instructions=instructions, tools=[tool]),
+        )
+        try:
+            with project.get_openai_client(agent_name = agent.name) as client:
+                conversation = client.converations.create()
+                try:
+                    #Both runs share one conversation ID so the second can refer to the first
+                    messages = [
+                        "I need a move out clean on Friday, December 11, 2026.",
+                        "North York, after 2 pm."
+                    ]
+                    for message in messages:
+                        print(f"\nCustomer: {message}")
+                        print(f"Agent: {reply(client, conversation.id, message, args.no_slots)}")
+                finally:
+                    client.conversations.delete(conversation_id = conversation.id)
+        finally:
+            #Clean up agent version created by this run, even if step fails
+            project.agents.delete_version(agent_name=agent.name, agent_version=agent.version)
+
+    if __name__=="__main__":
+        main()
