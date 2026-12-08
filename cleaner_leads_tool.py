@@ -51,7 +51,7 @@ def reply(client, conversation_id, message, no_slots):
 
             #Foundry supplies the arguments. Python checks the mock calendar
             arguments = json.loads(call.arguments)
-            
+
 
             print(f"Tool requested: {call.name} {arguments}")
 
@@ -87,15 +87,28 @@ def main():
     tool = FunctionTool(
         name ="check_availability",
         description ="Read fictional cleaning availability in Toronto after collection the required details.",
-        parameters = {
-            "type": "object",
-            "properties": {"type": "string", "description": "Use 'move-out clean' for move-out cleaning"},
-            "neighborhood": {"type": "string"},
-            "date": {"type": "string", "description": "Requested date in YYYY-MM-DD format."},
-            "earliest_time": {"type": "string", "description": "Optional earliest local time in HH:MM format."},
-            "required": ["service", "neighborhood", "date"],
-            "additionalProperties": False
+        parameters={
+    "type": "object",
+    "properties": {
+        "service": {
+            "type": "string",
+            "description": "Use 'move-out clean' for move-out cleaning.",
         },
+        "neighborhood": {
+            "type": "string",
+        },
+        "date": {
+            "type": "string",
+            "description": "Requested date in YYYY-MM-DD format.",
+        },
+        "earliest_time": {
+            "type": "string",
+            "description": "Optional earliest local time in HH:MM format.",
+        },
+    },
+    "required": ["service", "neighborhood", "date"],
+    "additionalProperties": False,
+},
         strict = False,
     )
 
