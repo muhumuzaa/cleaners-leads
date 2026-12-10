@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from datetime import time
+from urllib import Request, urlopen
 
 
 def check_availability(service, neighborhood, date, earliest_time = None, *, no_slots =False):
@@ -71,42 +72,7 @@ def reply(client, conversation_id, message, no_slots):
     #Send simulated sms to Foundry
     response = client.responses.create(input=message, conversation=conversation_id)
 
-    #give agent limited time to request the tool
-    for tool_round in range(5):
-        if response.status != "completed":
-            raise RuntimeError(f"Foundry response status: {response.status}")
-        calls = [item for item in response.output if item.type == "function_call"]
-        if not calls:
-            #normal text reply might ask for missing details or offer time
-            return response.output_text
-
-        if tool_round == 4:
-            break
-
-        outputs = []
-        for call in calls:
-            if call.name != "check_availability":
-                raise RuntimeError(f"Unexpected tool: {call.name}")
-            arguments = json.loads(call.arguments)
-
-            #Foundry supplies the arguments. Python checks the mock calendar
-            arguments = json.loads(call.arguments)
-
-
-            print(f"Tool requested: {call.name} {arguments}")
-
-            #Foundry chooses the tool and its arguments. Python runs it locally
-            result = check_availability(**arguments, no_slots=no_slots)
-            print(f"Tool result: {result}")
-            outputs.append({
-                "type": "function_call_output",
-                "call_id": call.call_id,
-                "output": json.dumps(result),
-            })
-
-            #The call ID pairs each tool result with the agent's original request
-            response = client.responses.create(input=outputs, conversation =conversation_id)
-            raise RuntimeError("The agent exceeded the lab's tool-call limit.")
+   
 
 def main():
     from azure.ai.projects import AIProjectClient
@@ -178,9 +144,27 @@ def main():
                         "I need a move out clean on Friday, December 11, 2026.",
                         "North York, after 2 pm."
                     ]
-                    for message in messages:
-                        print(f"\nCustomer: {message}")
-                        print(f"Agent: {reply(client, conversation.id, message, args.no_slots)}")
+
+                    for index, message in enumerate(messages, start=1):
+                        payload = {
+                            "MessageSid": f"test-sms-{index:03d}",
+                            "From": os.environ["LECKART_TEST_CALLER"],
+                            "Body": message,
+                        }
+                        request = Request(
+                            os.environ["LECKART_REPLY_URL"],
+                            data=json.dumps(payload).encode("utf-8"),
+                            headers={"Content-Type": "application/json"},
+                            method="POST",
+                        )
+
+                        with urlopen(request, timeout=30) as response:
+                            matched_reply = json.load(response)
+
+                        print(f"\nMatched lead: {matched_reply['leadId']}")
+                        print(f"Customer: {matched_reply['message']}")
+                        print(f"Agent: {reply(client, conversation.id, matched_reply['message'], args.no_slots)}")
+                    
                 finally:
                     client.conversations.delete(conversation_id = conversation.id)
         finally:
