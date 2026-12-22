@@ -49,5 +49,30 @@ def setup_agent(project):
         strict=False,
     )
     agent = project.agents.create_version(
-
+        agent_name=AGENT_NAME,
+        definition=PromptAgentDefinition(
+            model=os.environ["FOUNNRY_MODEL_DEPLOYMENT"],
+            instructions=(
+                "This is a fictional calendar exercise for Maple Shine Cleaning. "
+                "Collect cleaning type, neighbourhood, and requested date. "
+                "Use earlier conversation details and ask one question for any missing detail. "
+                "Once all three are known, call check_availability. Pass the earliest time "
+                "if supplied. Offer only returned slots, in Toronto time. "
+                "If there are no slots, ask for another day. Keep replies short. Never book."
+            ),
+            tools =[tool]
+        )
     )
+    print(f"Saved agent {agent.name}, version {agent.version}.")
+
+
+def get_conversation_id(table, client, lead):
+    # A subsequent process reads this ID from Azure and resules the same conversation.
+
+    if lead.get("FoundryConversationId"):
+        print("Resuming the saved conversation.")
+        return lead["FoundryConversationId"]
+
+    #Save the ID before sending the first message. Merge changes only this propery
+    conversation = client.conversations.create()
+    keys = {"PartitionKey": lead["PartitionKey"], "RowKey": lead["RowKey"]}
