@@ -11,7 +11,7 @@ from azure.ai.projects import AIProjectClient
 from azure.ai.projects.models import FunctionTool, PromptAgentDefinition
 from azure.core import MatchConditions
 from azure.core.exceptions import ResourceModifiedError
-from azure.data.tables import TableClient 
+from azure.data.tables import TableClient  # pyright: ignore[reportMissingImports]
 from azure.identity import AzureCliCredential
 
 
@@ -65,6 +65,20 @@ def setup_agent(project):
     )
     print(f"Saved agent {agent.name}, version {agent.version}.")
 
+def match_reply(message_id, caller, message):
+    #Reuse the incoming-reply Logic app ro find the unique lead for this SMS
+    payload = {"MessageSid": message_id, "From": caller, "Body":message}
+    request = Request(
+        os.environ["LECKART_REPLY_URL"],
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type":"application/json"},
+        method="POST"
+    )
+    try:
+        with urlopen(request, timeout=30) as response:
+            return json.load(response)
+    except HTTPError as error:
+        raise SystemExit(f"Reply workflow returned HTTP {error.code}: {error.read().decode('utf-8', 'replace')}")
 
 def get_conversation_id(table, client, lead):
     # A subsequent process reads this ID from Azure and resules the same conversation.
@@ -76,3 +90,37 @@ def get_conversation_id(table, client, lead):
     #Save the ID before sending the first message. Merge changes only this propery
     conversation = client.conversations.create()
     keys = {"PartitionKey": lead["PartitionKey"], "RowKey": lead["RowKey"]}
+    try:
+        table.update_entity(
+            {**keys, "FoundryConversationId": conversation.id},
+            mode=UpdateMode.MERGE,
+            etag=lead.metadate["etag"],
+            match_condition=MatchConditions.IfNotModified
+        )
+    except ResourceModifiedError:
+        # If another run saved an ID first, use its conversation instead
+        client.conversations.delete(conversation_id=conversation.id)
+        latest = table.get_entity(lead["PartitionKey"], lead["RowKey"])
+        if latest.get("FoundryConversationId"):
+            print("Resuming the conversation saved by the other run")
+            return latest["FoundryConversationId"]
+        raise SystemExit("The lead changed during setup. Run the lab command again.")
+
+    print("Created and saved a new conversation.")
+    return conversation.id
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--setup", action="store_true", help="Register the reusable lab agent.")
+    parser.add_argument("--message-id", help="ID for the simulated incoming SMS.")
+    parser.add_argument("message", nargs="?", help="One customer text to process.")
+    args = parser.parse_args()
+    if not args.setup and (not args.message_id or not args.message):
+        parser.error("Provide --message-id and one message, or use --setup.")
+
+    credential = AzureCliCredential()
+    with AIProjectClient(endpoint=os.environ["FOUNDRY_PROJECT_ENDPOINT"], credential=credential) as project:
+        if args.setup:
+            setup_agent(project)
+            return
