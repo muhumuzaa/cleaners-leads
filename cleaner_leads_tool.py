@@ -3,7 +3,7 @@ import argparse
 import json
 import os
 from datetime import time
-from urllib import Request, urlopen
+from urllib.request import Request, urlopen
 
 
 def check_availability(service, neighborhood, date, earliest_time = None, *, no_slots =False):
