@@ -124,3 +124,18 @@ def main():
         if args.setup:
             setup_agent(project)
             return
+
+        caller = os.environ["LECKART_TEST_CALLER"]
+        matched = match_reply(args.message_id, caller, args.message)
+        with TableClient(TABLE_ENDPOINT, table_name="Leads", credential=credential) as table:
+            lead = table.get_entity(PARTITION_KEY, matched["leadId"])
+            if lead.get("Caller") != caller:
+                raise SystemExit("The matched lead has a different caller number.")
+            with project.get_openai_client(agent_name=AGENT_NAME) as client:
+                conversation_id = get_conversation_id(table, client, lead)
+                print(f"Matched lead: {lead['RowKey']}")
+                print(f"Conversation ID: {conversation_id}")
+                print(f"Agent: {reply(client, conversation_id, matched['message'], no_slots=False)}")
+
+if __name__ == "__main__":
+    main()
