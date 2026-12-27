@@ -6,7 +6,7 @@ import logging
 
 from azure.ai.projects import AIProjectClient
 from azure.data.tables import TableClient
-from azure.identity import AzureCliCredential
+from azure.identity import AzureCliCredential, ManagedIdentityCredential
 
 from cleaner_leads_state import AGENT_NAME, PARTITION_KEY, TABLE_ENDPOINT
 from cleaner_leads_state import get_conversation_id
@@ -28,7 +28,11 @@ def lead_reply(req: func.HttpRequest) -> func.HttpResponse:
         return func.HttpResponse("Provide leadId and message in JSON.", status_code=400)
 
     #Use the same Azure CLI account as the working local lab.
-    credential = AzureCliCredential()
+    if os.getenv("WEBSITE_SITE_NAME"):
+        credential = ManagedIdentityCredential()
+    else:
+        credential = AzureCliCredential()
+        
     with TableClient(TABLE_ENDPOINT, table_name="Leads", credential=credential) as table:
         lead = table.get_entity(PARTITION_KEY, lead_id)
         with AIProjectClient(
